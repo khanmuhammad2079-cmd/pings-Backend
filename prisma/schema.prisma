@@ -1,0 +1,214 @@
+// Pings database schema
+// Run: npx prisma migrate dev --name init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Users & Auth ----------
+
+enum AuthProvider {
+  GOOGLE
+  FACEBOOK
+  LINKEDIN
+  PHONE
+}
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String?  @unique
+  phone         String?  @unique
+  avatarLetter  String
+  authProvider  AuthProvider
+  providerSub   String?  // provider's unique subject/user id
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  settings      UserSettings?
+  ritualProfile RitualProfile?
+  savedNews     SavedNews[]
+  savedVocab    SavedVocab[]
+  savedGK       SavedGK[]
+  folders       Folder[]
+  testResults   TestResult[]
+}
+
+model UserSettings {
+  id                 String   @id @default(cuid())
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String   @unique
+  language           String   @default("en") // "en" | "bn"
+  notificationsOn    Boolean  @default(true)
+  pausedUntil        DateTime?
+  newsPreferences    Json     @default("{}") // { [categoryId]: "all" | "interested" | "not_interested" }
+  hdImages           Boolean  @default(true)
+  nightMode          Boolean  @default(false)
+  autoPlay           String   @default("wifi") // "on" | "off" | "wifi"
+  textSize           String   @default("default") // "default" | "large"
+  updatedAt          DateTime @updatedAt
+}
+
+// ---------- News pipeline ----------
+
+model Source {
+  id       String    @id @default(cuid())
+  name     String
+  url      String    @unique
+  lang     String    // "en" | "bn"
+  active   Boolean   @default(true)
+  articles Article[]
+}
+
+model Article {
+  id              String   @id @default(cuid())
+  source          Source   @relation(fields: [sourceId], references: [id])
+  sourceId        String
+  originalTitle   String
+  rewrittenTitle  String?  // filled in by the Claude rewrite job
+  summary         String
+  link            String   @unique
+  imageUrl        String?
+  category        String?  // matches TOPIC_CATEGORIES ids on the frontend
+  lang            String
+  publishedAt     DateTime?
+  fetchedAt       DateTime @default(now())
+
+  savedBy SavedNews[]
+
+  @@index([lang, category, publishedAt])
+}
+
+model SavedNews {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  article   Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  articleId String
+  savedAt   DateTime @default(now())
+
+  @@unique([userId, articleId])
+}
+
+// ---------- Vocabulary ----------
+
+model VocabWord {
+  id       String   @id @default(cuid())
+  word     String
+  type     String   // "vocab" | "linker"
+  pos      String   // part of speech, or "linker"
+  meaning  String   // meaning, or "use" for linkers
+  examples String[] // at least 3 example sentences
+  lang     String   @default("en")
+
+  savedBy SavedVocab[]
+}
+
+model SavedVocab {
+  id          String    @id @default(cuid())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  vocabWord   VocabWord @relation(fields: [vocabWordId], references: [id], onDelete: Cascade)
+  vocabWordId String
+  savedAt     DateTime  @default(now())
+
+  @@unique([userId, vocabWordId])
+}
+
+// ---------- General Knowledge ----------
+
+model GKFact {
+  id       String   @id @default(cuid())
+  category String   // "national" | "international"
+  heading  String
+  text     String
+  link     String?
+  lang     String   @default("en")
+  factDate DateTime @default(now())
+
+  savedBy SavedGK[]
+}
+
+model SavedGK {
+  id       String   @id @default(cuid())
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   String
+  gkFact   GKFact   @relation(fields: [gkFactId], references: [id], onDelete: Cascade)
+  gkFactId String
+  savedAt  DateTime @default(now())
+
+  @@unique([userId, gkFactId])
+}
+
+// ---------- Customise folders ----------
+
+model Folder {
+  id        String       @id @default(cuid())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  name      String
+  createdAt DateTime     @default(now())
+  items     FolderItem[]
+}
+
+model FolderItem {
+  id       String   @id @default(cuid())
+  folder   Folder   @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  folderId String
+  type     String   // "news" | "vocab" | "gk" | "video" | "other"
+  title    String
+  subtitle String?
+  link     String?
+  image    String?
+  addedAt  DateTime @default(now())
+}
+
+// ---------- Daily Ritual ----------
+
+model RitualProfile {
+  id           String   @id @default(cuid())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String   @unique
+  age          String?
+  gender       String?
+  newsPrefs    String[] // category ids chosen during onboarding
+  newsOther    String?
+  reason       String?
+  streak       Int      @default(1)
+  badges       String[] @default(["rookie"])
+  displayBadge String   @default("rookie")
+  lastCheckIn  DateTime @default(now())
+}
+
+// ---------- Exams / quizzes ----------
+
+model TestResult {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  type      String   // "vocab" | "gk"
+  source    String   @default("open") // "open" | "saved"
+  score     Int
+  total     Int
+  createdAt DateTime @default(now())
+
+  @@index([userId, type])
+}
+
+// ---------- Job News ----------
+
+model JobListing {
+  id       String   @id @default(cuid())
+  category String   // "government" | "private"
+  org      String
+  title    String
+  link     String
+  postedAt DateTime
+  deadline DateTime?
+  lang     String   @default("en")
+}
