@@ -8,6 +8,11 @@ const parser = new Parser({
     ],
   },
   timeout: 15000,
+  headers: {
+    "User-Agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    Accept: "application/rss+xml, application/xml, text/xml, */*",
+  },
 });
 
 function extractImage(item) {
@@ -44,11 +49,12 @@ async function fetchFeed(source) {
   const feed = await parser.parseURL(source.url);
   return (feed.items || []).slice(0, 12).map((item) => {
     const summaryRaw = stripHtml(item.contentSnippet || item.content || "");
+    const titleText = String(item.title || "").trim();
     return {
       sourceId: source.id,
       lang: source.lang,
-      originalTitle: (item.title || "").trim(),
-      summary: wordTruncate(summaryRaw || item.title || "", 60),
+      originalTitle: titleText,
+      summary: wordTruncate(summaryRaw || titleText, 60),
       link: item.link,
       imageUrl: extractImage(item),
       publishedAt: item.isoDate ? new Date(item.isoDate) : new Date(),
